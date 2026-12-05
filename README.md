@@ -122,7 +122,12 @@ msw_config: WorldConfig.config 경로 입니다. root/Global에 위치해 있습
 source_dir: xlsx 파일이 위치한 디렉토리 입니다 (ex: ./data)
 dest_dir: 생성된 .mlua 파일이 저장될 디렉토리 입니다 (ex: ./Generated)
 csv_dir: 생성된 .csv 파일이 저장될 디렉토리 입니다 (ex: ./Generated/CSV)
+git_refresh: (선택, 기본 true) 생성 뒤 내용은 그대로인데 git 에서 수정됨으로 잡히는 생성 파일의 git 인덱스 정보를 갱신합니다
 ```
+
+ - 생성되는 `.csv` / `.mlua` 는 BOM 없는 UTF-8, LF 입니다. 메이커가 BOM + CRLF 로 다시 저장한 파일은 내용이 같으면 이 형태로 되돌립니다.
+ - 되돌리면 파일 크기가 바뀌어, git 인덱스가 메이커 형태의 크기를 기억하고 있으면 `git status` 에 수정됨(`git diff` 는 0 줄)으로 남습니다. `git_refresh` 는 git 이 저장하는 내용이 인덱스와 같은 생성 파일만 다시 `git add` 해서 이것을 정리합니다. 스테이징되는 변경은 없고, 내용이 실제로 바뀐 파일은 건드리지 않습니다.
+ - 새 `.userdataset` 은 메이커가 저장하는 형태(2칸 들여쓰기, CRLF, 마지막 줄바꿈 없음)로 만듭니다. 이미 있는 `.userdataset` 은 건드리지 않습니다.
 
 ### 예제
 

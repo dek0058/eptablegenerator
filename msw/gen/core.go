@@ -84,6 +84,9 @@ func normalizeContent(content []byte) []byte {
 // 표의 내용이 전혀 바뀌지 않았는데도 바이트가 달라지기 때문에, 형상 관리에서는 매번
 // 변경된 파일로 잡히게 됩니다. 이 경우 생성기가 기록하는 형태(BOM 없음, LF)로 되돌려서
 // 실제 내용이 바뀌지 않았다면 변경점이 남지 않도록 합니다.
+//
+// 되돌리면 파일 크기가 바뀌므로, git 인덱스가 메이커 형태의 크기를 기억하고 있으면 git 은
+// 내용을 보지 않고 수정됨으로 판단합니다. 그 정리는 생성이 끝난 뒤 refreshGitIndex 가 합니다.
 func writeFileIfChanged(path string, content []byte) error {
 	old, err := os.ReadFile(path)
 	if err == nil {
@@ -138,6 +141,21 @@ func NewUserDataset(name, uuid, coreVersions string) userDataset {
 			},
 		},
 	}
+}
+
+// marshalUserDataset 은 .userdataset 을 MSW 메이커가 저장하는 형태 그대로 만듭니다:
+// 2칸 들여쓰기, CRLF, 마지막 줄바꿈 없음.
+//
+// 메이커는 데이터셋을 열거나 새로고침한 뒤 저장할 때 .userdataset 을 이 형태로 다시 씁니다.
+// 생성기가 다른 형태(4칸 들여쓰기, LF)로 만들면 메이커가 처음 저장하는 순간 내용이 그대로인데도
+// 파일 전체가 변경된 것으로 잡힙니다.
+func marshalUserDataset(ds userDataset) ([]byte, error) {
+	jsonData, err := json.MarshalIndent(ds, "", "  ")
+	if err != nil {
+		return nil, err
+	}
+
+	return bytes.ReplaceAll(jsonData, []byte("\n"), []byte("\r\n")), nil
 }
 
 func generate(file string, sheetName string, data [][]string) (tableDocument, error) {
@@ -353,7 +371,7 @@ func createCSV(createdPath string, version string, doc tableDocument) error {
 		)
 
 		userDataset := NewUserDataset(doc.Name+"Table", uuidStr, version)
-		jsonData, err := json.MarshalIndent(userDataset, "", "    ")
+		jsonData, err := marshalUserDataset(userDataset)
 		if err != nil {
 			log.Printf("Failed to marshal user dataset for document '%s': %v\n", doc.Name, err)
 			return err
@@ -423,15 +441,28 @@ func Generate(c *config.Config) error {
 		}
 	}
 
+	// 생성기가 맡은 파일 (쓰지 않고 건너뛴 파일 포함)
+	outputs := []string{}
+
 	for _, doc := range tableDocuments {
 		if err := createMlua(c.DestDir, doc); err != nil {
 			log.Printf("Error creating mLua file for document '%s': %v\n", doc.Name, err)
 			continue
 		}
+		outputs = append(outputs,
+			filepath.Join(c.DestDir, doc.Name+"Record.mlua"),
+			filepath.Join(c.DestDir, doc.Name+"Table.mlua"),
+		)
+
 		if err := createCSV(c.CsvDir, mswConfig.CoreVersion, doc); err != nil {
 			log.Printf("Error creating CSV file for document '%s': %v\n", doc.Name, err)
 			continue
 		}
+		outputs = append(outputs, filepath.Join(c.CsvDir, doc.Name+"Table.csv"))
+	}
+
+	if c.GitRefreshEnabled() {
+		refreshGitIndex(outputs)
 	}
 
 	return nil
